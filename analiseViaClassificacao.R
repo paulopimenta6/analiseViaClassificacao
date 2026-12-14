@@ -1,72 +1,47 @@
-library(class)
 data(iris)
-set.seed(999)
+print(head(iris, 10))
 
-################################################################################
-head(iris,10)
-################################################################################
-normalizeNumbers <- function(){
-    sepalLengthNormalized  <- c()
-    sepalWidthNormalized   <- c()
-    PetalLengthNormalized  <- c()
-    PetalWidthNormalized   <- c()
-    irisNormalized         <- c()
-    FlowersTypeNormalized  <- c()
-    
-    sepalLengthMax <- max(iris$Sepal.Length)
-    sepalLengthMin <- min(iris$Sepal.Length)
-    
-    sepalWidthMax <- max(iris$Sepal.Width)
-    sepalWidthMin <- min(iris$Sepal.Width)
-    
-    PetalLengthMax <- max(iris$Petal.Length)
-    PetalLengthMin <- min(iris$Petal.Length)
-                      
-    PetalWidthMax <- max(iris$Petal.Width)
-    PetalWidthMin <- min(iris$Petal.Width)
-    
-    for (i in 1:nrow(iris)){
-        sepalLengthNormalized <- c(sepalLengthNormalized, (iris$Sepal.Length[i] - sepalLengthMin)/(sepalLengthMax - sepalLengthMin))
-        sepalWidthNormalized  <- c(sepalWidthNormalized, (iris$Sepal.Width[i]  - sepalWidthMin)/(sepalWidthMax - sepalWidthMin))
-        PetalLengthNormalized <- c(PetalLengthNormalized, (iris$Petal.Length[i] - PetalLengthMin)/(PetalLengthMax - PetalLengthMin)) 
-        PetalWidthNormalized  <- c(PetalWidthNormalized, (iris$Petal.Width[i] - PetalWidthMin)/(PetalWidthMax - PetalWidthMin)) 
-        FlowersTypeNormalized <- c(FlowersTypeNormalized, iris$Species[i])
-        }
-    
-    irisNormalized <- as.data.frame(cbind(sepalLength = sepalLengthNormalized, 
-                                          sepalWidth = sepalWidthNormalized, 
-                                          PetalLength = PetalLengthNormalized, 
-                                          PetalWidth = PetalWidthNormalized,
-                                          FlowersType = FlowersTypeNormalized))
-    return (irisNormalized)
+# Sortear o grupo de cada flor antes de calcular as escalas.
+set.seed(999)
+part <- sample(2, nrow(iris), replace = TRUE, prob = c(0.6, 0.4))
+trainModel <- iris[part == 1, ]
+testModel <- iris[part == 2, ]
+
+# Aplicar a mesma escala do treino a cada medida nos dois grupos.
+normalizeNumbers <- function(values, limits) {
+    (values - limits[1]) / (limits[2] - limits[1])
 }
 
-################################################################################
-iris2 <- normalizeNumbers()
-iris2$FlowersType <- factor(iris2$FlowersType, labels = c( "setosa", "versicolor", "virginica"))
-#trainModel$FlowersType <- as.factor(trainModel$FlowersType)
+measurements <- c("Sepal.Length", "Sepal.Width", "Petal.Length", "Petal.Width")
+trainNormalized <- trainModel[measurements]
+testNormalized <- testModel[measurements]
 
-part <- sample(2, nrow(iris2), replace = TRUE, prob = c(0.6, 0.4))
-trainModel <- iris2[part==1,]
-testModel <- iris2[part==2,]
-prediction <- knn(trainModel[,-5], testModel[-5], trainModel$FlowersType, k = 3, prob = TRUE)
+for (measure in measurements) {
+  limits <- range(trainModel[[measure]])
+  trainNormalized[[measure]] <- normalizeNumbers(trainModel[[measure]], limits)
+  testNormalized[[measure]] <- normalizeNumbers(testModel[[measure]], limits)
+}
 
-##############################################################
-# Criar a matriz de confusão
-confusion_matrix <- table(testModel$FlowersType, prediction)
+# Prever a espécie com os três vizinhos mais próximos nas quatro medidas.
+prediction <- class::knn(
+  train = trainNormalized, test = testNormalized,
+  cl = trainModel$Species, k = 3, prob = TRUE
+)
 
-# Adicionar nomes às linhas e colunas
-rownames(confusion_matrix) <- levels(testModel$FlowersType)
-colnames(confusion_matrix) <- levels(testModel$FlowersType)
-
-# Mostrar a matriz de confusão
+confusion_matrix <- table(Observada = testModel$Species, Prevista = prediction)
 print(confusion_matrix)
-##############################################################
+correct <- sum(diag(confusion_matrix))
+total <- nrow(testModel)
+percent <- formatC(100 * correct / total, format = "f", digits = 1, decimal.mark = ",")
+cat(sprintf("Acurácia: %d de %d flores (%s%%)\n", correct, total, percent))
 
-# Vetores para armazenar as cores correspondentes às previsões
-cores <- c("red", "green", "blue")
-
-# Plotar os pontos de dados coloridos de acordo com a classe predita
-plot(iris2$sepalLength, iris2$sepalWidth, col = cores[prediction], pch = 19,
-     xlab = "Sepal Width", ylab = "Sepal Length", main = "Sepal Width vs Sepal Length")
-legend("topright", legend = levels(iris2$FlowersType), fill = cores)
+# Mostrar apenas as flores de teste, nas unidades originais.
+cores <- c(setosa = "#0072B2", versicolor = "#D55E00", virginica = "#30936A")
+plot(
+  testModel$Sepal.Length, testModel$Sepal.Width,
+  col = cores[as.character(prediction)], pch = 19,
+  xlab = "Comprimento da sépala (cm)", ylab = "Largura da sépala (cm)",
+  main = "Classificação das flores de teste"
+)
+legend("topright", title = "Espécie prevista", legend = names(cores),
+       col = cores, pch = 19, bty = "n")
